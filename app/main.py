@@ -1,5 +1,6 @@
 import time
 import logging
+from contextlib import asynccontextmanager
 from typing import List, Optional
 from fastapi import FastAPI, HTTPException, Query, BackgroundTasks, Depends
 from fastapi.responses import RedirectResponse
@@ -30,12 +31,28 @@ from app.models import (
 logger = logging.getLogger("urja_api")
 logging.basicConfig(level=logging.INFO)
 
+# Instantiate the legacy portal client
+portal_client = UrjaPortalClient()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Pre-populates the cache asynchronously when the API starts.
+    """
+    try:
+        portal_client.login()
+        populate_cache(force=True)
+    except Exception as e:
+        logger.error(f"Startup cache population failed: {e}")
+    yield
+
 app = FastAPI(
     title="Flock Energy - Urja Meter Ops API",
     version="1.0.0",
     description="Clean, modern, and production-ready REST API proxy layer over the legacy Urja smart meter portal.",
     docs_url="/docs",
-    redoc_url="/redoc"
+    redoc_url="/redoc",
+    lifespan=lifespan
 )
 
 # Enable CORS for convenience
@@ -225,17 +242,6 @@ def populate_cache(force: bool = False):
     finally:
         CACHE_LOADING = False
 
-@app.on_event("startup")
-def startup_event():
-    """
-    Pre-populates the cache asynchronously when the API starts.
-    """
-    try:
-        # Trigger login and initial cache refresh
-        portal_client.login()
-        populate_cache(force=True)
-    except Exception as e:
-        logger.error(f"Startup cache population failed: {e}")
 
 @app.get("/", include_in_schema=False)
 def root_redirect():
